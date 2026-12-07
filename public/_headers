@@ -1,0 +1,5 @@
+/downloads/*.xpi
+  Content-Type: application/x-xpinstall
+
+/downloads/*.zip
+  Cache-Control: no-cache

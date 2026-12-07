@@ -1,0 +1,27 @@
+{
+  "name": "gaveta",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/pack-extension.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/pack-extension.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "ext:lint": "npx --yes web-ext lint --source-dir extension",
+    "ext:firefox": "npx --yes web-ext run --source-dir extension --start-url http://localhost:5180"
+  },
+  "dependencies": {
+    "firebase": "^13.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6"
+  }
+}

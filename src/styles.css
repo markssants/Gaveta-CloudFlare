@@ -1963,6 +1963,47 @@ body.has-selection .toast {
   justify-self: start;
   margin-top: 4px;
 }
+.import-list {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-list li {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.import-list li.undone {
+  opacity: 0.6;
+}
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.import-info {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.import-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-warn {
+  color: #b7791f;
+}
+.import-actions {
+  display: flex;
+  gap: 8px;
+}
 .backup-busy {
   color: var(--accent);
   font-weight: 500;

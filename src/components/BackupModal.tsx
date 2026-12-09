@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { backupFilename, buildBackup, parseBackup, planRestore, type ParsedBackup, type RestorePlan } from '../lib/backup';
-import { fetchAllThumbs, restoreData } from '../lib/data';
-import type { Category, LinkItem } from '../lib/types';
+import { fetchAllThumbs, restoreData, undoImport, useImports } from '../lib/data';
+import { planUndo, type UndoPlan } from '../lib/imports';
+import type { Category, ImportRecord, LinkItem } from '../lib/types';
 import { download, relTime } from '../lib/utils';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
@@ -25,6 +26,30 @@ export function BackupModal({ uid, categories, links, autoGroup, lastBackup, onB
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [file, setFile] = useState<{ name: string; parsed: ParsedBackup; plan: RestorePlan } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const imports = useImports(uid);
+  const [undoing, setUndoing] = useState<{ rec: ImportRecord; plan: UndoPlan } | null>(null);
+
+  async function confirmUndo() {
+    if (!undoing) return;
+    const { rec, plan } = undoing;
+    setBusy('Desfazendo a importação…');
+    setMessage(null);
+    try {
+      await undoImport(uid, rec.id, plan);
+      const kept = plan.keptLinks.length + plan.keptCategories.length;
+      setMessage({
+        kind: 'ok',
+        text:
+          `Foram para a lixeira: ${plural(plan.links.length, 'link', 'links')} e ${plural(plan.categories.length, 'gaveta', 'gavetas')}.` +
+          (kept ? ` ${plural(kept, 'item mexido depois ficou', 'itens mexidos depois ficaram')} onde estava.` : ''),
+      });
+      setUndoing(null);
+    } catch (e) {
+      setMessage({ kind: 'error', text: 'Não deu pra desfazer: ' + (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function save() {
     setBusy('Preparando o backup…');
@@ -58,10 +83,12 @@ export function BackupModal({ uid, categories, links, autoGroup, lastBackup, onB
     setBusy('Restaurando…');
     setMessage(null);
     try {
-      await restoreData(uid, file.plan, (done, total) => setBusy(`Restaurando… ${Math.round((done / total) * 100)}%`));
+      await restoreData(uid, file.plan, file.name, (done, total) => setBusy(`Restaurando… ${Math.round((done / total) * 100)}%`));
       const { plan } = file;
-      onRestored(`Restaurado: ${plural(plan.links.length, 'link', 'links')} e ${plural(plan.categories.length, 'gaveta', 'gavetas')}`);
-      onClose();
+      const text = `Restaurado: ${plural(plan.links.length, 'link', 'links')} e ${plural(plan.categories.length, 'gaveta', 'gavetas')}`;
+      onRestored(text);
+      setFile(null);
+      setMessage({ kind: 'ok', text: text + '. Ela aparece em "Importações feitas", onde dá pra desfazer.' });
     } catch (e) {
       setMessage({ kind: 'error', text: 'Não deu pra restaurar: ' + (e as Error).message });
     } finally {
@@ -127,6 +154,77 @@ export function BackupModal({ uid, categories, links, autoGroup, lastBackup, onB
             </div>
           )}
         </section>
+
+        {imports && imports.length > 0 && (
+          <section>
+            <h3>Importações feitas</h3>
+            <ul className="import-list">
+              {imports.map((rec) => {
+                const open = undoing?.rec.id === rec.id ? undoing.plan : null;
+                return (
+                  <li key={rec.id} className={rec.undoneAt ? 'undone' : ''}>
+                    <div className="import-row">
+                      <div className="import-info">
+                        <strong title={rec.fileName}>{rec.fileName}</strong>
+                        <span className="muted small">
+                          {new Date(rec.at).toLocaleString('pt-BR')} · {plural(rec.linkCount, 'link', 'links')}, {plural(rec.categoryCount, 'pasta', 'pastas')}
+                        </span>
+                        {rec.undoneAt && (
+                          <span className="muted small">
+                            Desfeita {relTime(rec.undoneAt)}
+                            {(rec.keptLinks ?? 0) + (rec.keptCategories ?? 0) > 0 &&
+                              ` · ${plural((rec.keptLinks ?? 0) + (rec.keptCategories ?? 0), 'item mexido ficou', 'itens mexidos ficaram')}`}
+                          </span>
+                        )}
+                      </div>
+                      {!rec.undoneAt && !open && (
+                        <button className="btn" disabled={Boolean(busy)} onClick={() => setUndoing({ rec, plan: planUndo(rec, { links, categories }) })}>
+                          <Icon name="trash" size={15} /> Desfazer
+                        </button>
+                      )}
+                    </div>
+                    {open && (
+                      <div className="restore-preview">
+                        {open.links.length + open.categories.length === 0 ? (
+                          <span className="small">Não sobrou nada desta importação para tirar.</span>
+                        ) : (
+                          <span className="small">
+                            Vão para a lixeira <b>{plural(open.links.length, 'link', 'links')}</b> e <b>{plural(open.categories.length, 'pasta', 'pastas')}</b>.
+                          </span>
+                        )}
+                        {open.keptLinks.length > 0 && (
+                          <span className="small import-warn">
+                            {plural(open.keptLinks.length, 'link você editou, favoritou ou moveu depois. Ele fica', 'links você editou, favoritou ou moveu depois. Eles ficam')} onde
+                            {open.keptLinks.length === 1 ? ' está' : ' estão'}:{' '}
+                            {open.keptLinks.slice(0, 3).map((l) => l.title || l.url).join(', ')}
+                            {open.keptLinks.length > 3 && ` e mais ${open.keptLinks.length - 3}`}.
+                          </span>
+                        )}
+                        {open.keptCategories.length > 0 && (
+                          <span className="small import-warn">
+                            {plural(open.keptCategories.length, 'pasta fica', 'pastas ficam')} porque {open.keptCategories.length === 1 ? 'foi mexida ou ainda guarda' : 'foram mexidas ou ainda guardam'} algo
+                            que fica: {open.keptCategories.slice(0, 3).map((c) => c.name).join(', ')}
+                            {open.keptCategories.length > 3 && ` e mais ${open.keptCategories.length - 3}`}.
+                          </span>
+                        )}
+                        <div className="import-actions">
+                          {open.links.length + open.categories.length > 0 && (
+                            <button className="btn primary" onClick={() => void confirmUndo()} disabled={Boolean(busy)}>
+                              Desfazer importação
+                            </button>
+                          )}
+                          <button className="btn" onClick={() => setUndoing(null)} disabled={Boolean(busy)}>
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {busy && <p className="backup-busy">{busy}</p>}
         {message && <p className={message.kind === 'ok' ? 'form-ok' : 'form-error'}>{message.text}</p>}

@@ -11,6 +11,8 @@ export type Category = {
   domain?: string;
   /** Fixada na seção "Favoritas" da barra lateral */
   favorite?: boolean;
+  /** Importação de backup que criou esta gaveta */
+  importId?: string;
 };
 
 export type LinkItem = {
@@ -35,6 +37,24 @@ export type LinkItem = {
   hasThumb?: boolean;
   /** Quando a miniatura foi gravada; muda só ao recarregar manualmente */
   thumbAt?: number;
+  /** Importação de backup que trouxe este link */
+  importId?: string;
+};
+
+/** Registro de uma importação de backup (users/{uid}/imports/{id}) */
+export type ImportRecord = {
+  id: string;
+  at: number;
+  fileName: string;
+  linkCount: number;
+  categoryCount: number;
+  /** Retrato de cada item como entrou, para saber depois se você mexeu nele */
+  linkPrints: Record<string, string>;
+  categoryPrints: Record<string, string>;
+  undoneAt?: number;
+  /** Quantos itens ficaram no lugar ao desfazer, por terem sido mexidos */
+  keptLinks?: number;
+  keptCategories?: number;
 };
 
 export type NewLink = Omit<LinkItem, 'id'>;

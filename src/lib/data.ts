@@ -16,11 +16,14 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import type { RestorePlan, Thumbs } from './backup';
-import type { Category, LinkItem, NewLink } from './types';
+import { categoryPrint, linkPrint, type UndoPlan } from './imports';
+import type { Category, ImportRecord, LinkItem, NewLink } from './types';
 
 const linksCol = (uid: string) => collection(db, 'users', uid, 'links');
 const catsCol = (uid: string) => collection(db, 'users', uid, 'categories');
 const thumbDoc = (uid: string, id: string) => doc(db, 'users', uid, 'thumbs', id);
+const importsCol = (uid: string) => collection(db, 'users', uid, 'imports');
+const trashCol = (uid: string) => collection(db, 'users', uid, '_trash');
 const settingsDoc = (uid: string) => doc(db, 'users', uid, 'meta', 'settings');
 
 export function useUserData(uid: string) {
@@ -207,8 +210,40 @@ export async function fetchAllThumbs(uid: string): Promise<Thumbs> {
   return out;
 }
 
-/** Grava o que o plano de restauração mandou, mantendo os ids originais */
-export async function restoreData(uid: string, plan: RestorePlan, onProgress?: (done: number, total: number) => void) {
+/** Lista de importações de backup, mais recentes primeiro */
+export function useImports(uid: string) {
+  const [imports, setImports] = useState<ImportRecord[] | null>(null);
+  useEffect(
+    () =>
+      onSnapshot(query(importsCol(uid), orderBy('at', 'desc')), (s) =>
+        setImports(s.docs.map((d) => ({ id: d.id, ...d.data() }) as ImportRecord)),
+      ),
+    [uid],
+  );
+  return imports;
+}
+
+/**
+ * Grava o que o plano de restauração mandou, mantendo os ids originais.
+ * Antes, cria o registro da importação; cada link e gaveta novos ficam marcados com ele.
+ */
+export async function restoreData(uid: string, plan: RestorePlan, fileName: string, onProgress?: (done: number, total: number) => void) {
+  const importRef = doc(importsCol(uid));
+  const importId = importRef.id;
+  plan = {
+    ...plan,
+    categories: plan.categories.map((c) => ({ ...c, importId })),
+    links: plan.links.map((l) => ({ ...l, importId })),
+  };
+  const record: Omit<ImportRecord, 'id'> = {
+    at: Date.now(),
+    fileName,
+    linkCount: plan.links.length,
+    categoryCount: plan.categories.length,
+    linkPrints: Object.fromEntries(plan.links.map((l) => [l.id, linkPrint(l)])),
+    categoryPrints: Object.fromEntries(plan.categories.map((c) => [c.id, categoryPrint(c)])),
+  };
+  await setDoc(importRef, record);
   const ops: ((batch: ReturnType<typeof writeBatch>) => void)[] = [
     ...plan.categories.map(({ id, ...data }) => (b: ReturnType<typeof writeBatch>) => b.set(doc(catsCol(uid), id), data)),
     ...plan.links.map(({ id, ...data }) => (b: ReturnType<typeof writeBatch>) => b.set(doc(linksCol(uid), id), data)),
@@ -234,4 +269,43 @@ export async function importLinks(uid: string, items: NewLink[]): Promise<string
     await batch.commit();
   }
   return ids;
+}
+
+/**
+ * Desfaz uma importação: leva para a lixeira (_trash) só o que o plano manda,
+ * com a miniatura junto, para dar pra recuperar. O que foi mexido fica.
+ */
+export async function undoImport(uid: string, importId: string, plan: UndoPlan) {
+  const PER_BATCH = Math.floor(BATCH_LIMIT / 3); // até 3 escritas por item
+  const trashedAt = Date.now();
+  type Item = { kind: 'link'; item: LinkItem } | { kind: 'category'; item: Category };
+  const items: Item[] = [
+    ...plan.links.map((item) => ({ kind: 'link' as const, item })),
+    ...plan.categories.map((item) => ({ kind: 'category' as const, item })),
+  ];
+  for (let i = 0; i < items.length; i += PER_BATCH) {
+    const chunk = items.slice(i, i + PER_BATCH);
+    const thumbs = await Promise.all(
+      chunk.map((x) => (x.kind === 'link' && x.item.hasThumb ? getDoc(thumbDoc(uid, x.item.id)).then((s) => s.data() ?? null) : null)),
+    );
+    const batch = writeBatch(db);
+    chunk.forEach((x, k) => {
+      const { id, ...data } = x.item;
+      const thumb = thumbs[k];
+      batch.set(doc(trashCol(uid), id), { kind: x.kind, data, ...(thumb ? { thumb } : {}), importId, trashedAt });
+      if (x.kind === 'link') {
+        batch.delete(doc(linksCol(uid), id));
+        batch.delete(thumbDoc(uid, id));
+        thumbCache.delete(id);
+      } else {
+        batch.delete(doc(catsCol(uid), id));
+      }
+    });
+    await batch.commit();
+  }
+  await updateDoc(doc(importsCol(uid), importId), {
+    undoneAt: trashedAt,
+    keptLinks: plan.keptLinks.length,
+    keptCategories: plan.keptCategories.length,
+  });
 }

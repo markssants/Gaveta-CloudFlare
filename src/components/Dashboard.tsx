@@ -655,6 +655,8 @@ export function Dashboard({ user }: { user: User }) {
   const showCategoryChip = isSearching || [VIEW_ALL, VIEW_FAV, VIEW_LATER, VIEW_IMPORTANT, VIEW_HOME].includes(view);
   const onHome = view === VIEW_HOME && !isSearching;
 
+  const lastSelectedIdRef = useRef<string | null>(null);
+
   const renderCard = (l: LinkItem) => (
     <LinkCard
       key={l.id}
@@ -664,13 +666,30 @@ export function Dashboard({ user }: { user: User }) {
       showCategory={showCategoryChip}
       selected={selected.has(l.id)}
       selecting={selected.size > 0}
-      onToggleSelect={() =>
+      onToggleSelect={(shiftKey) => {
         setSelected((current) => {
           const next = new Set(current);
-          if (!next.delete(l.id)) next.add(l.id);
+          if (shiftKey && lastSelectedIdRef.current) {
+            const startIdx = visible.findIndex((item) => item.id === lastSelectedIdRef.current);
+            const endIdx = visible.findIndex((item) => item.id === l.id);
+            if (startIdx !== -1 && endIdx !== -1) {
+              const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+              for (let i = from; i <= to; i++) {
+                next.add(visible[i].id);
+              }
+              lastSelectedIdRef.current = l.id;
+              return next;
+            }
+          }
+          if (!next.delete(l.id)) {
+            next.add(l.id);
+            lastSelectedIdRef.current = l.id;
+          } else if (next.size === 0) {
+            lastSelectedIdRef.current = null;
+          }
           return next;
-        })
-      }
+        });
+      }}
       pinnable={Boolean(currentCategory) && !isSearching && l.categoryId === currentCategory!.id}
       refreshing={refreshing.has(l.id)}
       onRefreshThumb={() => void refreshThumb(l)}

@@ -16,7 +16,7 @@ type Props = {
   selected: boolean;
   /** Há links selecionados: clicar no card seleciona em vez de abrir */
   selecting: boolean;
-  onToggleSelect: () => void;
+  onToggleSelect: (shiftKey?: boolean) => void;
   refreshing: boolean;
   onRefreshThumb: () => void;
   onToggleFavorite: () => void;
@@ -52,10 +52,10 @@ export function LinkCard({ uid, link, category, showCategory, pinnable, selected
         rel="noopener noreferrer"
         draggable={false}
         onClick={(e) => {
-          // Com seleção ativa, ou com Shift/Ctrl/Cmd, o clique seleciona em vez de abrir
-          if (selecting || e.shiftKey || e.metaKey || e.ctrlKey) {
+          // Com seleção ativa, ou com Shift, o clique seleciona em vez de abrir
+          if (selecting || e.shiftKey) {
             e.preventDefault();
-            onToggleSelect();
+            onToggleSelect(e.shiftKey);
             return;
           }
           onVisit();
@@ -88,7 +88,7 @@ export function LinkCard({ uid, link, category, showCategory, pinnable, selected
       </button>
       <button
         className={'card-check' + (selected ? ' on' : '')}
-        onClick={onToggleSelect}
+        onClick={(e) => onToggleSelect(e.shiftKey)}
         aria-pressed={selected}
         aria-label={selected ? 'Tirar da seleção' : 'Selecionar'}
         title={selected ? 'Tirar da seleção' : 'Selecionar'}
